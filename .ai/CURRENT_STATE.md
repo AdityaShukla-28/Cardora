@@ -1,0 +1,223 @@
+**Phase 6:** Phase 6.1 (Complete) / Phase 6.2 (Complete) / Phase 6.3 (APPROVED / CLOSED)  
+**Phase 7:** Phase 7.1 Architecture Decisions Locked & PDF Import PoC Test Plan Formulated (PLANNED — NOT IMPLEMENTED)
+
+## Current Objective
+Phase 7: Architecture Decision Records finalized (DEC-072 through DEC-077). Phase 7.1 PDF Import Proof of Concept (PoC) planned.
+**PDF Pipeline Status:** NOT YET SELECTED.  
+**PoC Status:** PLANNED — NOT IMPLEMENTED.  
+**Strict Boundaries:** Do not implement PoC, do not install dependencies, do not modify source code, do not change database schemas or indexes until representative test assets are provided and the user gives explicit approval.
+
+## Completed Work
+- **Phase 0:** Project & Environment Foundation: COMPLETE.
+- **Phase 1:** Database Foundation: APPROVED / CLOSED.
+- **Phase 2:** Mongoose Schema Implementation: COMPLETE.
+- **Phase 3:** Authentication & Authorization: COMPLETE.
+  - **Authentication:**
+    - Server-side MongoDB session authentication.
+    - Argon2id password hashing (hashes never exposed to frontend).
+    - Secure + HttpOnly + SameSite=Lax session cookie.
+    - 2-hour idle timeout, 7-day absolute session lifetime.
+    - Login / me / logout APIs implemented.
+    - Separation of authentication and authorization.
+    - Backend-enforced business/school scope boundaries.
+    - Login rate limiting configured.
+    - Generic invalid-login errors.
+  - **Validation & Security:**
+    - Existing Zod ObjectId validation applied where required.
+    - Invalid sessionId/targetSchoolId requests are cleanly rejected before Mongoose casting.
+    - No new validation dependency added.
+  - **Session Invalidation:**
+    - Removed brittle Mongoose lifecycle hooks from `User.js` and `School.js`.
+    - Removed model → session-service circular dependency.
+    - Added explicit `deactivation.service.js` with `deactivateUser(userId)` and `deactivateSchool(schoolId)`.
+    - Deactivation now uses explicit service-layer orchestration.
+    - User deactivation strictly invalidates that user's active sessions.
+    - School deactivation strictly invalidates sessions of affected School Admin/Staff users.
+    - Business Admin sessions are not invalidated by school deactivation.
+    - *Note:* No current API deactivation endpoints exist at this phase; future endpoints MUST use the service instead of modifying status directly.
+  - **Testing:**
+    - `node test-auth.js` and `node test-invalidation.js` run and pass against the real MongoDB test database.
+    - Integration tests perform real MongoDB/Mongoose operations (no mocked Session/User operations).
+    - Tests use targeted data cleanup instead of `dropDatabase()`.
+- **Phase 4.1:** School Management: COMPLETE.
+  - **Completed Functionality:**
+    - Business Admin can create schools, list schools belonging to their business, retrieve school details, update permitted school information, and activate/deactivate schools.
+    - School Admin and School Staff cannot perform Business-level school management operations.
+    - Cross-business school access is blocked.
+    - Backend derives business scope from authenticated user/session rather than trusting frontend-supplied `businessId`.
+    - Invalid school ObjectIds are rejected through the existing Zod validation approach.
+    - School deactivation uses the explicit `deactivateSchool()` service.
+    - School deactivation invalidates affected School Admin/School Staff sessions.
+    - Business Admin sessions are not invalidated by school deactivation.
+    - School deactivation makes associated students inactive according to the already-approved lifecycle rule.
+    - School reactivation does not automatically reactivate students.
+    - Phase 3 authentication/session behavior remains intact.
+  - **Testing:**
+    - `node test-auth.js`, `node test-invalidation.js`, and `node test-school.js` passed.
+    - Tests used the real MongoDB Atlas `cardora_test` database.
+    - No mocked database behavior was used.
+    - No `dropDatabase()` was used.
+    - Targeted test-data cleanup was used.
+- **Phase 4.2:** Student Management: VERIFIED.
+  - **Completed Functionality:**
+    - Student CRUD implemented.
+    - Student listing/search/filter implemented.
+    - Student detail retrieval implemented.
+    - Student lifecycle activation/deactivation implemented.
+    - Permanent student deletion is not exposed.
+    - Business Admin has business-wide student access according to approved Phase 1 rules.
+    - School Admin and School Staff are restricted to their own school.
+    - Cross-school access is blocked.
+    - Cross-business access is blocked.
+    - Frontend-supplied `schoolId`/`businessId` cannot bypass backend authorization.
+    - `cardoraStudentId` is server-generated, permanent, globally unique, and client-protected.
+    - `cardoraStudentId` has a database-level unique constraint.
+    - Duplicate Cardora Student ID collisions are safely retried.
+    - `schoolStudentId` remains unique within a school.
+    - Academic/session data was intentionally NOT implemented.
+    - StudentAcademicRecord was intentionally NOT modified.
+    - External photo/object storage was intentionally deferred under approved Option A.
+    - No ImageKit, Cloudinary, S3, or other external storage provider was introduced.
+  - **Testing:**
+    - `node test-auth.js`, `node test-invalidation.js`, `node test-school.js`, and `node test-student.js` passed against the real MongoDB Atlas `cardora_test` database.
+    - No database mocks used.
+    - No `dropDatabase()` used.
+    - Targeted test-data cleanup used.
+- **Phase 4.3:** Operational User Management: VERIFIED.
+  - **Completed Functionality:**
+    - **Business Admin**: Can view users within their business scope, create School Admin accounts for schools within their business, manage appropriate School Admin accounts, and create/manage School Staff within their business boundaries. Cannot manage users belonging to another Business.
+    - **School Admin**: Can view Staff belonging to their own school, create School Staff for their own school, update appropriate Staff accounts, and activate/deactivate Staff. Cannot create Business Admins or School Admins, manage users belonging to another school, or change user school ownership.
+    - **School Staff**: Cannot create users, manage users, or change roles or school ownership.
+  - **Security Rules**:
+    - Backend authorization is enforced.
+    - Frontend-supplied `schoolId` and `businessId` are not trusted.
+    - User role, `schoolId`, and `businessId` cannot be arbitrarily changed through normal update.
+    - Passwords are hashed using the existing Argon2id implementation.
+    - `passwordHash` is never exposed through API responses.
+    - User deactivation uses the explicit `deactivateUser(userId)` service.
+    - Deactivation invalidates the user's active sessions.
+    - Reactivation does not restore previous sessions.
+    - No Mongoose lifecycle hooks were introduced.
+  - **Implemented API Surface**:
+    - `POST /api/users/school-admin`
+    - `POST /api/users/staff`
+    - `GET /api/users`
+    - `GET /api/users/:userId`
+    - `PATCH /api/users/:userId`
+    - `PATCH /api/users/:userId/activate`
+    - `PATCH /api/users/:userId/deactivate`
+  - **Testing**:
+    - `test-auth.js`, `test-invalidation.js`, `test-school.js`, `test-student.js`, and `test-user.js` passed.
+    - Tests used the real MongoDB Atlas `cardora_test` database.
+    - No database mocks used.
+    - No `dropDatabase()` used.
+    - Targeted test-data cleanup used.
+- **Phase 4.4:** Basic Operational UI: VERIFIED.
+  - **Completed Functionality:**
+    - Minimal production-oriented React frontend implemented without unnecessary dependencies.
+    - Added `react-router-dom` for robust role-aware URL routing.
+    - **Business Admin UI**: Implemented dashboard, schools list/create/edit/status-toggle, users list/create(School Admin & Staff)/edit/status-toggle.
+    - **School Admin UI**: Implemented dashboard, staff list/create/edit/status-toggle, students list(with search)/create/edit/status-toggle.
+    - **School Staff UI**: Implemented dashboard, students list(with search)/create/edit/status-toggle.
+    - Unified Layout component with role-based Sidebar navigation.
+    - Protected routes automatically redirect unauthenticated users to `/login` and block users from accessing unauthorized role boundaries.
+  - **Authentication Integration:**
+    - Connected to existing backend session architecture using `apiFetch` with `credentials: 'include'`.
+    - Context-driven `useAuth` hook handles initialization via `/api/auth/me`.
+    - No JWTs or localStorage tokens introduced.
+  - **Design Strategy:**
+    - Raw CSS implemented for operational simplicity.
+    - Action confirmation modals used for destructive/lifecycle operations.
+    - Server-side error validation exposed to the UI gracefully.
+
+- **Phase 5.1:** Academic Session Management: COMPLETE.
+  - **Completed Functionality:**
+    - `AcademicSession` resource CRUD operations implemented.
+    - Explicit MongoDB `11000` duplicate key handling to gracefully surface `409 Conflict` errors for both duplicate session names and active-session constraint violations.
+    - Active session transitions enforce the one-active-session-per-school boundary without automatic, silent DB updates (to avoid dual-active states). Users are required to archive an existing active session before activating a new one.
+    - Scoped appropriately: Business Admin manages globally for their business, School Admin manages locally. School Staff has read-only access.
+    - No `StudentAcademicRecord` code introduced.
+  - **Testing:**
+    - Dedicated `test-academic-session.js` regression suite implemented with targeted negative tests for authorization boundaries.
+- **Phase 5.2:** Student Academic Records: COMPLETE.
+  - **Completed Functionality:**
+    - `StudentAcademicRecord` CRUD endpoints explicitly scoped and restricted.
+    - Historical edits completely blocked for `school_staff` via strict backend session-status inspection.
+    - Explicit MongoDB `11000` duplicate key handling to gracefully surface `409 Conflict` errors for duplicate roll numbers (scoped to school+session+class+section). Empty string fields properly drop to allow MongoDB partial-index compatibility for missing sections/roll numbers.
+    - Protected endpoints ensure identity and structural metadata (`_id`, `studentId`, `schoolId`, `academicSessionId`) cannot be tampered with via standard PATCH operations.
+  - **Testing:**
+    - Heavy integration testing (`test-student-academic-record.js`) handles 24+ permutations of roll-number collisions, historical updates, and cross-boundary rejections without mocks.
+
+- **Phase 5.3:** Academic UI: COMPLETE.
+  - **Completed Functionality:**
+    - `AcademicSessionsList`, `AcademicSessionForm`, `AcademicRecordsList`, `AcademicRecordForm` UI views implemented natively in React without extra dependencies.
+    - Role-based navigation extended to support these modules (Business Admin vs School Admin vs School Staff).
+    - Business Admin cross-school constraints enforced safely on the UI by pulling all authorized records instead of trusting insecure context bypasses.
+  - **Testing:**
+    - UI routes successfully mapped and protected by `ProtectedRoute`.
+    - All backend regression suites (8 files, covering all bounded contexts and collision checks) remain fully passing.
+
+- **Phase 5.4:** Academic Integrity & Verification: COMPLETE.
+  - **Completed Functionality:**
+    - Audited frontend and backend security rules for the Academic module.
+    - Verified strict immutability of structural relationships.
+    - Verified Business Admin, School Admin, and Staff constraints.
+    - Identified and patched a High Severity data-integrity bug during partial updates where omission of optional fields caused unintended `$unset` operations.
+  - **Testing:**
+    - Full regression suites executed and passed natively on MongoDB Atlas `cardora_test`.
+
+- **Phase 6.1:** Card Requirement Architecture: COMPLETE.
+  - **Completed Functionality:**
+    - Defined `requiredFields` structure in `CardRequirement` to support polymorphic field mapping (core, academic, custom).
+    - Established strict Business-layer duplicate-field collision detection (`validateRequiredFields`).
+    - Enforced Business Admin exclusive authorization (`isSchoolInBusiness` gating) over requirement creation/modification.
+  - **Testing:**
+    - Successfully introduced and passed `test-card-requirement.js` asserting over 13 edge cases including boundary separation, authorization, valid/invalid custom fields.
+
+- **Phase 6.2:** Card Requirement UI: COMPLETE.
+  - **Completed Functionality:**
+    - Built Business Admin `CardRequirementsList` to navigate Active and Archived requirement configurations.
+    - Built `CardRequirementForm` allowing field-level selection (Included & Required boolean toggles) dynamically populated by Core, Academic, and School-specific Custom fields.
+    - Implemented a backend dummy controller strictly for resolving Custom fields (`GET /api/custom-fields`) properly linking the UI.
+    - Maintained exact state preservation regarding archived custom fields (read-only inclusion tracking without deletion).
+    - **[LIFECYCLE CORRECTION]** Activation correctly uses dedicated `PATCH /api/card-requirements/:id/activate` endpoint, decoupling creation (which defaults to `archived`) from activation.
+  - **Testing:**
+    - Tested using automated full test suites native to MongoDB confirming Business-level requirement constraints.
+    - Verified new multi-step lifecycle transitions preventing 0-active or 2-active race conditions using native MongoDB Transactions (`mongoose.startSession()`).
+
+- **Phase 6.3:** Card Requirement Integrity & Verification: APPROVED / CLOSED.
+  - **Completed Functionality & Hardening:**
+    - Corrected `CardRequirement` Mongoose schema default status from `active` to `archived` to ensure schema-level adherence to lifecycle defaults.
+    - Diagnosed and resolved an index key specification collision on MongoDB Atlas (`schoolId_1` legacy non-unique index vs partial unique index). Dropped the stale index and synchronized `{ schoolId: 1 }, { unique: true, partialFilterExpression: { status: 'active' } }`. Verified database-level `E11000` duplicate key enforcement when attempting multiple active requirements directly in the database.
+    - Hardened `validateRequiredFields`: strictly rejected cross-source contaminated fields (`customFieldDefinitionId` on `core`/`academic` fields, and `fieldKey` on `custom` fields); verified `required` boolean type integrity; verified duplicate detection across all field sources.
+    - Hardened `activateRequirement`: added field eligibility verification before activation to ensure no requirement referencing an archived custom field definition can be activated; added automated retry logic for MongoDB transaction write conflicts (`TransientTransactionError` / code 112) ensuring concurrent activations serialize cleanly without unhandled 500 errors.
+    - Replaced deprecated Mongoose `{ new: true }` options with `{ returnDocument: 'after' }` across `cardRequirement.service.js`.
+    - **[LIFECYCLE INTEGRITY & GENERIC PATCH PROTECTION]**:
+      - Defended generic `PATCH /api/card-requirements/:requirementId` at both request-validation layer (Zod refinement rejecting any `status` field) and service layer (`cardRequirement.service.js` rejecting `updates.status !== undefined` with HTTP 400). Neither `active` nor `archived` status can be altered via generic PATCH; permitted fields (`name`, `requiredFields`) continue to update normally.
+      - Rejections leave database state completely unchanged.
+      - Removed the standalone "Archive" action on active requirements from frontend UI (`CardRequirementsList.jsx`), preserving explicit "Activate" action for archived requirements.
+      - Active requirements can only be superseded by transactional activation of a replacement requirement (`PATCH /api/card-requirements/:id/activate`), preserving the core business invariant: **Exactly one active CardRequirement per configured school**.
+    - Standardized controller activation error handling to return HTTP 404 for missing/unauthorized requirements, HTTP 400 for validation errors, and HTTP 409 for concurrency/duplicate conflicts.
+  - **Testing & Verification:**
+    - Expanded `test-card-requirement.js` to 24+ assertions covering generic PATCH rejection for `status: "archived"` and `status: "active"`, database state invariance, permitted field updates, creation defaults, transactional replacement, transaction conflict retry, invalid/unsupported keys, cross-field contaminations, duplicates, cross-school custom fields, archived custom fields on creation and activation, included vs required distinction, RBAC authorization, cross-business boundaries, and MongoDB partial unique index enforcement.
+    - Executed full backend regression suite (all 9 test suites) against MongoDB Atlas `cardora_test`: 100% passing (exit code 0).
+    - Verified frontend production build (`npm run build` exits 0).
+
+- **Phase 7.0 / 7.1 (Planning):** Phase 7 Architecture Finalization & PoC Planning: COMPLETE (Planning Only).
+  - **Decisions Recorded & Locked:**
+    - DEC-072: Decoupled PDF import and PDF generation. Practical PoC required before selecting libraries. No dependencies approved yet.
+    - DEC-073: GridFS on MongoDB Atlas preferred for artwork storage, conditional on persistence, backup, capacity, and cost. All file access backend-authorized. Storage implementation deferred to Phase 7.2.
+    - DEC-074: Superseded DEC-019 single-active-template constraint. A school may have multiple active templates simultaneously by card type/purpose (e.g. student cards, staff cards). Card generation selects matching template. Noted conflict with existing `{ schoolId: 1 }` partial unique index on `CardTemplate` (to be reviewed/replaced in Phase 7 implementation).
+    - DEC-075: Template versioning is strictly monotonic, non-reusable, with provenance (`clonedFromId` / lineage). Active and archived templates are immutable; drafts are editable.
+    - DEC-076: Dual print output support (sheet imposition + individual PVC cards). Configurable transformation matrix (`mirror_x`, `mirror_y`, `tumble_180`, `identity`) with physical calibration test; no hard-coded universal flip assumptions. Imposition decoupled from template editor.
+    - DEC-077: QR code element remains optional with payload undecided; no sensitive data embedded by default; no scanner/verification system.
+  - **PoC Test Plan Formulated:**
+    - Documented objective test matrix for Phase 7.1 CorelDRAW-exported PDF import (visual fidelity, physical CR80 dimensions, vector/transparency/fonts, quality loss).
+    - Detailed candidate pipeline comparison (`pdf-lib`, `pdfkit` + Poppler, `puppeteer`).
+  - **Identified Conflicts:**
+    - Conflict logged between new DEC-074 (multiple active templates per school by card type) and legacy `CardTemplate.js` index `{ schoolId: 1 }` with `{ unique: true, partialFilterExpression: { status: 'active' } }`. Index review/migration planned for Phase 7 schema update.
+
+## Implementation Boundaries
+- API routes (other than auth, schools, students, users, academic-sessions, student-academic-records, card-requirements, custom-fields), frontend workflows (outside basic CRUD), card templates (Phase 7), artwork storage, PDF import/generation engines, and ERP infrastructure have intentionally NOT been implemented yet, as per boundary rules.
+- Phase 7.1 PoC execution, dependency installation, and schema updates require explicit user approval.
+

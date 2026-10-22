@@ -1,0 +1,139 @@
+# ==================================================
+# CARDORA — ROOT GITIGNORE
+# Applies to the entire repository, frontend + backend
+# ==================================================
+
+# --- Environment variables and secrets ---
+.env
+.env.*
+!.env.example
+!.env.*.example
+!.env.example.*
+!.env.*.example.*
+
+# Compromised scratch notes and temporary credential files
+.ai/Untitled-1.txt
+.ai/*.tmp
+
+# Private keys, certificates and credentials
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.mobileprovision
+credentials.json
+service-account*.json
+secrets/
+.secret/
+.secrets/
+
+# --- Dependencies ---
+node_modules/
+.pnp/
+.pnp.js
+
+# --- Build outputs ---
+dist/
+dist-ssr/
+build/
+out/
+coverage/
+.nyc_output/
+*.tsbuildinfo
+
+# --- Logs and debug output ---
+*.log
+logs/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# --- Local runtime and temporary files ---
+tmp/
+temp/
+.cache/
+.parcel-cache/
+.turbo/
+.eslintcache
+*.pid
+*.pid.lock
+*.seed
+
+# --- Local databases and database exports ---
+*.sqlite
+*.sqlite3
+*.db
+*.dump
+*.sql.gz
+database-backups/
+db-backups/
+
+# --- Uploaded/private files ---
+uploads/
+private-uploads/
+user-uploads/
+student-photos/
+school-records/
+customer-artwork/
+
+# --- Generated PDF/image output ---
+# Note: Legitimate documentation and test fixtures (e.g. 'test material/Cardora_PDF_Import_Test_Artwork.pdf'
+# and 'doc/*.pdf') remain eligible for tracking.
+generated-output/
+generated-pdfs/
+rendered-output/
+
+# --- Large binary installers, executables, and packages ---
+# Standalone executables must never be committed to source control (exceeds GitHub limits)
+*.exe
+*.msi
+*.dmg
+*.pkg
+*.deb
+*.rpm
+*.AppImage
+doc/context/*.exe
+doc/context/SEB_*
+
+# --- Local configuration and machine-specific files ---
+.DS_Store
+Thumbs.db
+Desktop.ini
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+*.swp
+*.swo
+*.sw?
+*~
+*.local
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+
+# --- Test artifacts and reports ---
+playwright-report/
+test-results/
+
+# --- Hosting / deployment secrets ---
+.vercel/
+.netlify/
+.wrangler/
+.firebase/
+
+# --- Package manager / tooling caches ---
+.npm/
+.yarn/cache/
+.yarn/unplugged/
+.pnpm-store/
+
+# --- OS / crash artifacts ---
+*.stackdump
+core
+core.*
