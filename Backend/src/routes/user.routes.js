@@ -7,6 +7,9 @@ router.use(requireAuth);
 
 router.post('/school-admin', authorizeRoles('business_admin'), userController.createSchoolAdmin);
 
+// R3: additional Business Admins for the caller's own business
+router.post('/business-admin', authorizeRoles('business_admin'), userController.createBusinessAdmin);
+
 router.post('/staff', authorizeRoles('business_admin', 'school_admin'), userController.createStaff);
 
 router.get('/', authorizeRoles('business_admin', 'school_admin', 'school_staff'), userController.list);

@@ -1,5 +1,4 @@
 require('dotenv').config();
-const mongoose = require('mongoose');
 const argon2 = require('argon2');
 const Business = require('./src/models/Business');
 const School = require('./src/models/School');
@@ -7,57 +6,48 @@ const User = require('./src/models/User');
 const Student = require('./src/models/Student');
 const Session = require('./src/models/Session');
 const app = require('./src/app');
+const { runSuite } = require('./test-utils/testDb');
 
-let server;
+runSuite('test-student', async ({ registry, tag, email, startServer }) => {
+  const { baseUrl } = await startServer(app);
 
-async function runTests() {
-  const uri = process.env.MONGO_URI ? process.env.MONGO_URI.replace(/\/?$/, '/cardora_test') : 'mongodb://127.0.0.1:27017/cardora_test';
-  await mongoose.connect(uri);
-  
-  const cleanTestData = async () => {
-    await User.deleteMany({ email: { $in: ['stu_busadmin@bus.com', 'stu_schooladmin1@school.com', 'stu_schoolstaff1@school.com', 'stu_schooladmin2@school.com', 'stu_busadmin2@bus.com'] } });
-    await Session.deleteMany({});
-    await School.deleteMany({ name: { $in: ['Stu School 1', 'Stu School 2', 'Stu School 3'] } });
-    await Business.deleteMany({ name: { $in: ['Stu Business 1', 'Stu Business 2'] } });
-    await Student.deleteMany({ firstName: { $regex: 'TestStu' } });
-  };
+  // R4: edits must carry the record's current version (__v).
+  const withVersion = async (Model, id, body) => ({ ...body, __v: (await Model.findById(id)).__v });
 
-  await cleanTestData();
-  
-  server = app.listen(3003, () => console.log('Test server running on 3003'));
+  // Every document is tracked; students created through the API are owned by the
+  // tracked test schools and are resolved to exact ids at cleanup time.
+  const business1 = registry.track(Business, await Business.create({ name: tag('Stu Business 1') }));
+  const business2 = registry.track(Business, await Business.create({ name: tag('Stu Business 2') }));
 
-  const business1 = await Business.create({ name: 'Stu Business 1' });
-  const business2 = await Business.create({ name: 'Stu Business 2' });
-  
-  const school1 = await School.create({ name: 'Stu School 1', businessId: business1._id, status: 'active' });
-  const school2 = await School.create({ name: 'Stu School 2', businessId: business1._id, status: 'active' });
-  const school3 = await School.create({ name: 'Stu School 3', businessId: business2._id, status: 'active' });
-  
+  const school1 = registry.track(School, await School.create({ name: tag('Stu School 1'), businessId: business1._id, status: 'active' }));
+  const school2 = registry.track(School, await School.create({ name: tag('Stu School 2'), businessId: business1._id, status: 'active' }));
+  const school3 = registry.track(School, await School.create({ name: tag('Stu School 3'), businessId: business2._id, status: 'active' }));
+
   const password = 'Password123!';
   const passwordHash = await argon2.hash(password);
-  
-  const busAdmin1 = await User.create({ businessId: business1._id, role: 'business_admin', name: 'BA 1', email: 'stu_busadmin@bus.com', passwordHash });
-  const busAdmin2 = await User.create({ businessId: business2._id, role: 'business_admin', name: 'BA 2', email: 'stu_busadmin2@bus.com', passwordHash });
-  const schoolAdmin1 = await User.create({ businessId: business1._id, schoolId: school1._id, role: 'school_admin', name: 'SA 1', email: 'stu_schooladmin1@school.com', passwordHash });
-  const schoolStaff1 = await User.create({ businessId: business1._id, schoolId: school1._id, role: 'school_staff', name: 'SS 1', email: 'stu_schoolstaff1@school.com', passwordHash });
-  const schoolAdmin2 = await User.create({ businessId: business1._id, schoolId: school2._id, role: 'school_admin', name: 'SA 2', email: 'stu_schooladmin2@school.com', passwordHash });
+
+  const busAdmin1 = registry.track(User, await User.create({ businessId: business1._id, role: 'business_admin', name: 'BA 1', email: email('stu_busadmin', 'bus.com'), passwordHash }));
+  const busAdmin2 = registry.track(User, await User.create({ businessId: business2._id, role: 'business_admin', name: 'BA 2', email: email('stu_busadmin2', 'bus.com'), passwordHash }));
+  const schoolAdmin1 = registry.track(User, await User.create({ businessId: business1._id, schoolId: school1._id, role: 'school_admin', name: 'SA 1', email: email('stu_schooladmin1', 'school.com'), passwordHash }));
+  const schoolStaff1 = registry.track(User, await User.create({ businessId: business1._id, schoolId: school1._id, role: 'school_staff', name: 'SS 1', email: email('stu_schoolstaff1', 'school.com'), passwordHash }));
+  const schoolAdmin2 = registry.track(User, await User.create({ businessId: business1._id, schoolId: school2._id, role: 'school_admin', name: 'SA 2', email: email('stu_schooladmin2', 'school.com'), passwordHash }));
 
   const request = async (method, path, body = null, cookie = '') => {
     const options = { method, headers: { 'Content-Type': 'application/json' } };
     if (body) options.body = JSON.stringify(body);
     if (cookie) options.headers['Cookie'] = cookie;
-    const res = await fetch(`http://localhost:3003${path}`, options);
+    const res = await fetch(`${baseUrl}${path}`, options);
     const data = await res.json().catch(() => ({}));
     return { status: res.status, data, headers: res.headers };
   };
 
   const getCookie = (headers) => (headers.get('set-cookie') || '').split(';')[0];
 
-  const ba1Cookie = getCookie((await request('POST', '/api/auth/login', { email: busAdmin1.email, password })).headers);
-  const ba2Cookie = getCookie((await request('POST', '/api/auth/login', { email: busAdmin2.email, password })).headers);
-  const sa1Cookie = getCookie((await request('POST', '/api/auth/login', { email: schoolAdmin1.email, password })).headers);
-  const ss1Cookie = getCookie((await request('POST', '/api/auth/login', { email: schoolStaff1.email, password })).headers);
-  const sa2Cookie = getCookie((await request('POST', '/api/auth/login', { email: schoolAdmin2.email, password })).headers);
+  const ba1Cookie = getCookie((await request('POST', '/api/auth/login', { businessId: String(busAdmin1.businessId), email: busAdmin1.email, password })).headers);
+  const ba2Cookie = getCookie((await request('POST', '/api/auth/login', { businessId: String(busAdmin2.businessId), email: busAdmin2.email, password })).headers);
+  const sa1Cookie = getCookie((await request('POST', '/api/auth/login', { businessId: String(schoolAdmin1.businessId), email: schoolAdmin1.email, password })).headers);
+  const ss1Cookie = getCookie((await request('POST', '/api/auth/login', { businessId: String(schoolStaff1.businessId), email: schoolStaff1.email, password })).headers);
+  const sa2Cookie = getCookie((await request('POST', '/api/auth/login', { businessId: String(schoolAdmin2.businessId), email: schoolAdmin2.email, password })).headers);
 
   console.log('--- RUNNING STUDENT MANAGEMENT TESTS ---');
 
@@ -76,7 +66,7 @@ async function runTests() {
   // 1. Business Admin can create a student in an authorized school
   res = await request('POST', '/api/students', { ...baseStudent, schoolId: school1._id, schoolStudentId: 'ID-BA-1', firstName: 'TestStu BA' }, ba1Cookie);
   console.assert(res.status === 201 && res.data.student.schoolStudentId === 'ID-BA-1', 'BA should create student');
-  const stuBa = res.data.student;
+  const stuBa = registry.track(Student, res.data.student);
 
   // 10. Student creation generates a valid Cardora Student ID.
   console.assert(stuBa.cardoraStudentId && stuBa.cardoraStudentId.startsWith('CSTU-'), 'Valid Cardora Student ID generated');
@@ -88,7 +78,7 @@ async function runTests() {
   // 2. School Admin can create a student in their own school
   res = await request('POST', '/api/students', { ...baseStudent, schoolStudentId: 'ID-SA-1', firstName: 'TestStu SA' }, sa1Cookie);
   console.assert(res.status === 201, 'SA should create student');
-  const stuSa = res.data.student;
+  const stuSa = registry.track(Student, res.data.student);
 
   // 3. School Staff can create a student in their own school
   res = await request('POST', '/api/students', { ...baseStudent, schoolStudentId: 'ID-SS-1', firstName: 'TestStu SS' }, ss1Cookie);
@@ -115,6 +105,7 @@ async function runTests() {
   // 7. Cross-school access is rejected
   // SA1 tries to fetch student in School 2
   const stuSa2 = (await request('POST', '/api/students', { ...baseStudent, schoolStudentId: 'ID-SA2', firstName: 'TestStu SA2' }, sa2Cookie)).data.student;
+  registry.track(Student, stuSa2);
   res = await request('GET', `/api/students/${stuSa2._id}`, null, sa1Cookie);
   console.assert(res.status === 404, 'Cross-school fetch should return 404');
 
@@ -123,16 +114,16 @@ async function runTests() {
   console.assert(res.status === 404, 'Cross-business fetch should return 404');
 
   // 9. School Admin/Staff cannot access another school's student by changing IDs.
-  res = await request('PATCH', `/api/students/${stuSa2._id}`, { firstName: 'Hacked' }, sa1Cookie);
+  res = await request('PATCH', `/api/students/${stuSa2._id}`, await withVersion(Student, stuSa2._id, { firstName: 'Hacked' }), sa1Cookie);
   console.assert(res.status === 404, 'Cross-school update should return 404');
 
   // 14. Student update works for authorized users.
-  res = await request('PATCH', `/api/students/${stuSa._id}`, { firstName: 'UpdatedStu' }, sa1Cookie);
+  res = await request('PATCH', `/api/students/${stuSa._id}`, await withVersion(Student, stuSa._id, { firstName: 'UpdatedStu' }), sa1Cookie);
   console.assert(res.status === 200 && res.data.student.firstName === 'UpdatedStu', 'SA should update own student');
 
   // 15. cardoraStudentId cannot be changed through normal update.
-  res = await request('PATCH', `/api/students/${stuSa._id}`, { cardoraStudentId: 'HACKED_UPDATE' }, ba1Cookie);
-  console.assert(res.data.student.cardoraStudentId !== 'HACKED_UPDATE', 'cardoraStudentId cannot be updated');
+  res = await request('PATCH', `/api/students/${stuSa._id}`, await withVersion(Student, stuSa._id, { cardoraStudentId: 'HACKED_UPDATE', middleName: 'Kept' }), ba1Cookie);
+  console.assert(res.status === 200 && res.data.student.cardoraStudentId !== 'HACKED_UPDATE' && (await Student.findById(stuSa._id)).cardoraStudentId !== 'HACKED_UPDATE', 'cardoraStudentId cannot be updated');
 
   // 16. Student deactivation works.
   res = await request('PATCH', `/api/students/${stuSa._id}/deactivate`, null, sa1Cookie);
@@ -154,13 +145,13 @@ async function runTests() {
   // Primary contact name validation
   let valRes = await request('POST', '/api/students', { ...baseStudent, schoolId: school1._id, schoolStudentId: 'VAL-1', primaryContactName: 'Aditya Shukla' }, ba1Cookie);
   console.assert(valRes.status === 201, 'Valid name should be accepted');
-  const valStu = valRes.data.student;
+  const valStu = registry.track(Student, valRes.data.student);
 
   valRes = await request('POST', '/api/students', { ...baseStudent, schoolId: school1._id, schoolStudentId: 'VAL-2', primaryContactName: 'Aditya123' }, ba1Cookie);
   console.assert(valRes.status === 400, 'Name with numbers should be rejected');
 
   // Update validation for name
-  valRes = await request('PATCH', `/api/students/${valStu._id}`, { primaryContactName: '456' }, ba1Cookie);
+  valRes = await request('PATCH', `/api/students/${valStu._id}`, await withVersion(Student, valStu._id, { primaryContactName: '456' }), ba1Cookie);
   console.assert(valRes.status === 400, 'Update with numeric name should be rejected');
 
   // Primary contact phone validation
@@ -186,15 +177,5 @@ async function runTests() {
   valRes = await request('POST', '/api/students', { ...baseStudent, schoolId: school1._id, schoolStudentId: 'VAL-9', dateOfBirth: 'invalid-date' }, ba1Cookie);
   console.assert(valRes.status === 400, 'Malformed date should be rejected');
 
-  console.log('--- ALL STUDENT MANAGEMENT TESTS PASSED ---');
-
-  await cleanTestData();
-  await mongoose.disconnect();
-  server.close();
-  process.exit(0);
-}
-
-runTests().catch(err => {
-  console.error(err);
-  process.exit(1);
+  console.log('--- ALL STUDENT MANAGEMENT TESTS COMPLETED ---');
 });

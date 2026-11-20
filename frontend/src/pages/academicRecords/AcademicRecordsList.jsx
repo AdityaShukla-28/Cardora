@@ -41,7 +41,7 @@ export const AcademicRecordsList = () => {
       // In a real huge app this would be paginated, but we work within current constraints
       const [sessionData, studentData] = await Promise.all([
         academicSessionService.list(),
-        studentService.list()
+        studentService.listAll()
       ]);
       
       const sessionMap = {};

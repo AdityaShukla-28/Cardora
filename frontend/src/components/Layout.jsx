@@ -40,6 +40,7 @@ export const Layout = () => {
                   <li><Link to="/ba/academic-sessions">Academic Sessions</Link></li>
                   <li><Link to="/ba/academic-records">Academic Records</Link></li>
                   <li><Link to="/ba/card-requirements">Card Requirements</Link></li>
+                  <li><Link to="/ba/custom-fields">Custom Fields</Link></li>
                 </>
               )}
               {user.role === 'school_admin' && (
@@ -49,6 +50,7 @@ export const Layout = () => {
                   <li><Link to="/sa/staff">Staff</Link></li>
                   <li><Link to="/sa/academic-sessions">Academic Sessions</Link></li>
                   <li><Link to="/sa/academic-records">Academic Records</Link></li>
+                  <li><Link to="/sa/custom-fields">Custom Fields</Link></li>
                 </>
               )}
               {user.role === 'school_staff' && (

@@ -2,6 +2,7 @@ const StudentAcademicRecord = require('../models/StudentAcademicRecord');
 const Student = require('../models/Student');
 const AcademicSession = require('../models/AcademicSession');
 const School = require('../models/School');
+const { versionedUpdate } = require('../utils/versioning');
 
 const getRecords = async (queryFilters, allowedSchoolIds) => {
   const query = { ...queryFilters };
@@ -36,7 +37,11 @@ const createRecord = async (recordData) => {
   return await record.save();
 };
 
-const updateRecord = async (recordId, allowedSchoolIds, updates) => {
+/**
+ * R4: version-checked edit (expectedVersion required by the controller).
+ * Returns null when missing/out of scope; throws 409 STALE_VERSION when stale.
+ */
+const updateRecord = async (recordId, allowedSchoolIds, updates, expectedVersion) => {
   const query = { _id: recordId, schoolId: { $in: allowedSchoolIds } };
 
   // Explicitly prevent changing immutable fields
@@ -44,6 +49,7 @@ const updateRecord = async (recordId, allowedSchoolIds, updates) => {
   delete updates.studentId;
   delete updates.schoolId;
   delete updates.academicSessionId;
+  delete updates.__v;
 
   // Handle empty strings for optional fields to avoid index collision complexity.
   // We only $unset if the client explicitly sends an empty string to clear the field.
@@ -66,11 +72,7 @@ const updateRecord = async (recordId, allowedSchoolIds, updates) => {
     delete updates.$unset;
   }
 
-  return await StudentAcademicRecord.findOneAndUpdate(
-    query,
-    updateDoc,
-    { returnDocument: 'after' }
-  );
+  return await versionedUpdate(StudentAcademicRecord, query, expectedVersion, updateDoc);
 };
 
 // Helper to get full session info efficiently

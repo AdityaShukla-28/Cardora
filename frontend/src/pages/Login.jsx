@@ -1,8 +1,14 @@
 import React, { useState } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 
+const OBJECT_ID = /^[0-9a-fA-F]{24}$/;
+
 export const Login = () => {
+  const [searchParams] = useSearchParams();
+  // M3: a business-specific login link (/login?business=<businessId>) pre-fills the field.
+  const linkedBusiness = (searchParams.get('business') || '').trim();
+  const [businessId, setBusinessId] = useState(OBJECT_ID.test(linkedBusiness) ? linkedBusiness : '');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -16,7 +22,7 @@ export const Login = () => {
     setError('');
     setIsSubmitting(true);
     try {
-      await login(email, password);
+      await login(businessId.trim(), email, password);
       const from = location.state?.from?.pathname || '/';
       navigate(from, { replace: true });
     } catch (err) {
@@ -32,6 +38,20 @@ export const Login = () => {
         <h2>Cardora Login</h2>
         {error && <div className="error-message">{error}</div>}
         <form onSubmit={handleSubmit}>
+          <div className="form-group">
+            <label htmlFor="login-business">Business ID</label>
+            <input
+              id="login-business"
+              type="text"
+              value={businessId}
+              onChange={e => setBusinessId(e.target.value)}
+              pattern="[0-9a-fA-F]{24}"
+              title="The 24-character Business ID from your organisation's login link"
+              autoComplete="organization"
+              spellCheck={false}
+              required
+            />
+          </div>
           <div className="form-group">
             <label>Email</label>
             <input 

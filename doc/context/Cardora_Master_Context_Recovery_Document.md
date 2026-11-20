@@ -1189,6 +1189,8 @@ There is no approved permanent generated-card history collection at this stage.
 
 There is no need for a separate Asset collection initially.
 
+> **Superseded in part (2026-11-10, DEC-098, DEC-099):** file bytes are stored in Cloudflare R2 and file metadata in a dedicated MongoDB `StoredFile` collection; Student and template records hold only a reference to it. The principles below still apply: private storage, minimal metadata, backend-controlled access, no public URL, one current photo, no photo history by default.
+
 The approved approach is:
 
 - Student stores current photo reference
@@ -1921,6 +1923,7 @@ Do not introduce any of the following without explicit approval:
 - extra databases
 - global templates
 - multiple active templates per school
+  - *Superseded (DEC-074, DEC-101): one active template per school and card type; the first release has the single card type `student`.*
 - permanent generated-card history by default
 - AuditLog collection
 - automatic cascade deletion

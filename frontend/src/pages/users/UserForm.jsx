@@ -8,6 +8,8 @@ export const UserForm = () => {
   const { userId } = useParams();
   const [searchParams] = useSearchParams();
   const requestedRole = searchParams.get('role') || 'school_staff';
+  const roleLabels = { business_admin: 'Business Admin', school_admin: 'School Admin', school_staff: 'Staff' };
+  const needsSchool = requestedRole !== 'business_admin';
   const isEditing = Boolean(userId);
   const navigate = useNavigate();
   const { user: currentUser } = useAuth();
@@ -70,11 +72,13 @@ export const UserForm = () => {
           password: formData.password
         };
         
-        if (currentUser.role === 'business_admin') {
+        if (currentUser.role === 'business_admin' && needsSchool) {
           payload.schoolId = formData.schoolId;
         }
 
-        if (requestedRole === 'school_admin') {
+        if (requestedRole === 'business_admin') {
+          await userService.createBusinessAdmin(payload);
+        } else if (requestedRole === 'school_admin') {
           await userService.createSchoolAdmin(payload);
         } else {
           await userService.createStaff(payload);
@@ -93,14 +97,14 @@ export const UserForm = () => {
   return (
     <div>
       <div className="page-header">
-        <h1>{isEditing ? 'Edit User' : `Create ${requestedRole === 'school_admin' ? 'School Admin' : 'Staff'}`}</h1>
+        <h1>{isEditing ? 'Edit User' : `Create ${roleLabels[requestedRole] || 'Staff'}`}</h1>
         <button className="btn-small" onClick={() => navigate(-1)}>Back</button>
       </div>
       <div className="card" style={{ maxWidth: '500px' }}>
         {error && <div className="error-message">{error}</div>}
         <form onSubmit={handleSubmit}>
           
-          {(!isEditing && currentUser.role === 'business_admin') && (
+          {(!isEditing && currentUser.role === 'business_admin' && needsSchool) && (
             <div className="form-group">
               <label>School</label>
               <select name="schoolId" value={formData.schoolId} onChange={handleChange} required>

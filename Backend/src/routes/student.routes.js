@@ -10,6 +10,7 @@ router.use(authorizeRoles('business_admin', 'school_admin', 'school_staff'));
 router.post('/', studentController.create);
 router.get('/', studentController.list);
 router.get('/:studentId', studentController.getById);
+router.get('/:studentId/card-readiness', studentController.cardReadiness);
 router.patch('/:studentId', studentController.update);
 router.patch('/:studentId/activate', studentController.activate);
 router.patch('/:studentId/deactivate', studentController.deactivate);

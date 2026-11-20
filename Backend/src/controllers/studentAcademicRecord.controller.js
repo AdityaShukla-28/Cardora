@@ -1,5 +1,7 @@
 const z = require('zod');
 const studentAcademicRecordService = require('../services/studentAcademicRecord.service');
+const { sendAppError } = require('../utils/appError');
+const { readExpectedVersion } = require('../utils/versioning');
 
 const objectIdSchema = z.string().regex(/^[0-9a-fA-F]{24}$/, 'Invalid ObjectId format');
 
@@ -27,6 +29,7 @@ const getAllowedSchoolIds = async (req) => {
 };
 
 const handleDuplicateError = (error, res) => {
+  if (sendAppError(res, error)) return undefined;
   if (error.code === 11000) {
     if (error.keyPattern && error.keyPattern.studentId && error.keyPattern.academicSessionId) {
       return res.status(409).json({ error: 'Student already has an academic record for this session' });
@@ -140,6 +143,9 @@ const update = async (req, res) => {
       return res.status(400).json({ error: 'Invalid record ID format' });
     }
 
+    // R4: the client's version is required for edits (400 if missing/invalid).
+    const expectedVersion = readExpectedVersion(req.body);
+
     const parsedBody = updateRecordSchema.safeParse(req.body);
     if (!parsedBody.success) {
       return res.status(400).json({ error: parsedBody.error.issues[0].message });
@@ -164,7 +170,10 @@ const update = async (req, res) => {
       }
     }
 
-    const record = await studentAcademicRecordService.updateRecord(recordId, allowedSchoolIds, parsedBody.data);
+    const record = await studentAcademicRecordService.updateRecord(recordId, allowedSchoolIds, parsedBody.data, expectedVersion);
+    if (!record) {
+      return res.status(404).json({ error: 'Academic record not found or access denied' });
+    }
     return res.status(200).json({ record });
   } catch (error) {
     return handleDuplicateError(error, res);

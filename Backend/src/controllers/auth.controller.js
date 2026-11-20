@@ -3,15 +3,27 @@ const z = require('zod');
 const User = require('../models/User');
 const School = require('../models/School');
 const Session = require('../models/Session');
+const {
+  generateSessionToken,
+  hashSessionToken,
+  setSessionCookie,
+  clearSessionCookie
+} = require('../services/session.service');
 
+// M3 (DEC-096/DEC-097): email is unique only within a business (DEC-013), so the
+// login identifies the business by its existing `_id`. A missing or malformed
+// businessId gets the same generic 401 as any other failed login.
 const loginSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(1)
+  businessId: z.string().regex(/^[0-9a-fA-F]{24}$/),
+  // Batch 0 (L3): bounded so oversized input is rejected before any hashing.
+  email: z.string().max(254).email(),
+  password: z.string().min(1).max(256)
 });
 
-// Helper for generic login error
+// Helper for generic login error. Never reveals whether the business or the
+// account exists, or which credential was wrong.
 const respondGenericError = (res) => {
-  return res.status(401).json({ error: 'Invalid email or password' });
+  return res.status(401).json({ error: 'Invalid business ID, email or password' });
 };
 
 const login = async (req, res) => {
@@ -20,10 +32,10 @@ const login = async (req, res) => {
     if (!parsed.success) {
       return respondGenericError(res);
     }
-    const { email, password } = parsed.data;
+    const { businessId, email, password } = parsed.data;
 
-    // Find user
-    const user = await User.findOne({ email: email.toLowerCase() });
+    // Business-scoped lookup on the existing unique { businessId, email } index.
+    const user = await User.findOne({ businessId, email: email.toLowerCase() });
     if (!user) {
       return respondGenericError(res);
     }
@@ -54,20 +66,19 @@ const login = async (req, res) => {
     const now = new Date();
     const expiresAt = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000); // 7 days
 
-    const session = await Session.create({
+    // R1: a fresh random token per login (D1, D3). Only its SHA-256 hash is stored (D2).
+    const token = generateSessionToken();
+
+    await Session.create({
       userId: user._id,
+      tokenHash: hashSessionToken(token),
       createdAt: now,
       expiresAt: expiresAt,
       lastActivityAt: now
     });
 
-    // Set secure cookie
-    res.cookie('sessionId', session._id.toString(), {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      expires: expiresAt
-    });
+    // Set secure cookie carrying the raw token (shared cookie options, D8)
+    setSessionCookie(res, token, expiresAt);
 
     // Return safe user info
     const safeUser = {
@@ -102,10 +113,11 @@ const getMe = async (req, res) => {
 
 const logout = async (req, res) => {
   try {
+    // req.sessionId is the internal Session _id resolved by requireAuth (F9), never the raw token.
     if (req.sessionId) {
       await Session.findByIdAndDelete(req.sessionId);
     }
-    res.clearCookie('sessionId');
+    clearSessionCookie(res);
     return res.status(200).json({ message: 'Logged out successfully' });
   } catch (error) {
     console.error('Logout error:', error);

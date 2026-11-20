@@ -1,7 +1,7 @@
 const argon2 = require('argon2');
 const User = require('../models/User');
 const School = require('../models/School');
-const { deactivateUser: deactivateUserService } = require('./deactivation.service');
+const { deactivateUser: deactivateUserService, deactivateBusinessAdmin } = require('./deactivation.service');
 
 const createUser = async (userData) => {
   if (userData.password) {
@@ -53,6 +53,12 @@ const deactivateUser = async (userId, queryFilters) => {
   const query = { _id: userId, ...queryFilters };
   const user = await User.findOne(query);
   if (!user) return null;
+  if (user.role === 'business_admin') {
+    // Already inactive: unchanged, idempotent response (no guard needed).
+    if (user.status !== 'active') return user;
+    // R3: last-active-admin protection, enforced atomically.
+    return await deactivateBusinessAdmin(user._id, user.businessId);
+  }
   // Use explicit deactivation service
   return await deactivateUserService(user._id);
 };

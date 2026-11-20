@@ -8,12 +8,21 @@ export const StudentsList = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
+  const [activeSearch, setActiveSearch] = useState(''); // R6: search applied to the current results
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState(null);
   const { user: currentUser } = useAuth();
 
-  const fetchStudents = async (query = '') => {
+  // R6: the server paginates (25 per page) and applies the search rules.
+  const fetchStudents = async (name = activeSearch, targetPage = page) => {
+    setError('');
     try {
-      const data = await studentService.list(query);
+      const params = new URLSearchParams();
+      if (name.trim()) params.set('name', name.trim());
+      params.set('page', String(targetPage));
+      const data = await studentService.list(`?${params.toString()}`);
       setStudents(data.students);
+      setPagination(data.pagination);
     } catch (err) {
       setError(err.message || 'Failed to fetch students');
     } finally {
@@ -22,13 +31,19 @@ export const StudentsList = () => {
   };
 
   useEffect(() => {
-    fetchStudents();
+    fetchStudents('', 1);
   }, []);
 
   const handleSearch = (e) => {
     e.preventDefault();
-    const query = searchTerm ? `?name=${encodeURIComponent(searchTerm)}` : '';
-    fetchStudents(query);
+    setActiveSearch(searchTerm);
+    setPage(1);
+    fetchStudents(searchTerm, 1);
+  };
+
+  const goToPage = (target) => {
+    setPage(target);
+    fetchStudents(activeSearch, target);
   };
 
   const handleToggleStatus = async (id, currentStatus) => {
@@ -62,7 +77,8 @@ export const StudentsList = () => {
         <form onSubmit={handleSearch} style={{ display: 'flex', gap: '10px' }}>
           <input 
             type="text" 
-            placeholder="Search by name..." 
+            placeholder="Search by first and/or last name..." 
+            maxLength={100}
             value={searchTerm} 
             onChange={(e) => setSearchTerm(e.target.value)} 
             style={{ flex: 1, padding: '8px', border: '1px solid #e5e7eb', borderRadius: '4px' }}
@@ -106,6 +122,13 @@ export const StudentsList = () => {
               ))}
             </tbody>
           </table>
+        )}
+        {pagination && pagination.totalPages > 1 && (
+          <div style={{ display: 'flex', gap: '10px', alignItems: 'center', marginTop: '12px' }}>
+            <button type="button" className="btn-small" disabled={page <= 1} onClick={() => goToPage(page - 1)}>Previous</button>
+            <span>Page {pagination.page} of {pagination.totalPages} ({pagination.total} students)</span>
+            <button type="button" className="btn-small" disabled={page >= pagination.totalPages} onClick={() => goToPage(page + 1)}>Next</button>
+          </div>
         )}
       </div>
     </div>

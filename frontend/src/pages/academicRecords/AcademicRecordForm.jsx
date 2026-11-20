@@ -5,6 +5,7 @@ import { academicSessionService } from '../../services/academicSession.service';
 import { studentService } from '../../services/student.service';
 import { schoolService } from '../../services/school.service';
 import { useAuth } from '../../hooks/useAuth';
+import { StaleVersionNotice, isStaleVersionError } from '../../components/StaleVersionNotice';
 
 export const AcademicRecordForm = () => {
   const { recordId } = useParams();
@@ -29,12 +30,14 @@ export const AcademicRecordForm = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [version, setVersion] = useState(null); // R4: __v of the loaded record
+  const [stale, setStale] = useState(false);
 
   useEffect(() => {
     const initForm = async () => {
       try {
         const [studentData, sessionData] = await Promise.all([
-          studentService.list(),
+          studentService.listAll(),
           academicSessionService.list()
         ]);
         setAllStudents(studentData.students);
@@ -55,6 +58,7 @@ export const AcademicRecordForm = () => {
             rollNumber: res.record.rollNumber || '',
             status: res.record.status
           });
+          setVersion(res.record.__v);
         }
       } catch (err) {
         setError(err.message || 'Failed to initialize form');
@@ -73,6 +77,7 @@ export const AcademicRecordForm = () => {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    setStale(false);
     setSaving(true);
     try {
       const payload = {
@@ -83,7 +88,7 @@ export const AcademicRecordForm = () => {
       };
 
       if (isEditing) {
-        await studentAcademicRecordService.update(recordId, payload);
+        await studentAcademicRecordService.update(recordId, { ...payload, __v: version });
       } else {
         payload.studentId = formData.studentId;
         payload.academicSessionId = formData.academicSessionId;
@@ -91,6 +96,10 @@ export const AcademicRecordForm = () => {
       }
       navigate(-1); // Go back to list
     } catch (err) {
+      if (isStaleVersionError(err)) {
+        setStale(true);
+        return;
+      }
       setError(err.message || 'Failed to save record. You may lack permission, or a conflict occurred.');
     } finally {
       setSaving(false);
@@ -116,6 +125,7 @@ export const AcademicRecordForm = () => {
       </div>
       <div className="card" style={{ maxWidth: '500px' }}>
         {error && <div className="error-message">{error}</div>}
+        {stale && <StaleVersionNotice onReload={() => window.location.reload()} />}
         <form onSubmit={handleSubmit}>
           
           {(!isEditing && currentUser.role === 'business_admin') && (

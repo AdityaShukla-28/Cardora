@@ -18,6 +18,7 @@ import { AcademicRecordsList } from './pages/academicRecords/AcademicRecordsList
 import { AcademicRecordForm } from './pages/academicRecords/AcademicRecordForm';
 import { CardRequirementsList } from './pages/cardRequirements/CardRequirementsList';
 import { CardRequirementForm } from './pages/cardRequirements/CardRequirementForm';
+import { CustomFieldsList } from './pages/customFields/CustomFieldsList';
 
 const RoleRedirect = () => {
   const { user } = useAuth();
@@ -61,6 +62,7 @@ function App() {
               <Route path="card-requirements" element={<CardRequirementsList />} />
               <Route path="card-requirements/new" element={<CardRequirementForm />} />
               <Route path="card-requirements/:requirementId/edit" element={<CardRequirementForm />} />
+              <Route path="custom-fields" element={<CustomFieldsList />} />
             </Route>
 
             {/* School Admin Routes */}
@@ -82,6 +84,7 @@ function App() {
               <Route path="academic-records" element={<AcademicRecordsList />} />
               <Route path="academic-records/new" element={<AcademicRecordForm />} />
               <Route path="academic-records/:recordId/edit" element={<AcademicRecordForm />} />
+              <Route path="custom-fields" element={<CustomFieldsList />} />
             </Route>
 
             {/* School Staff Routes */}

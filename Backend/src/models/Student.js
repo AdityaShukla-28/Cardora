@@ -86,5 +86,7 @@ const studentSchema = new mongoose.Schema({
 });
 
 studentSchema.index({ schoolId: 1, schoolStudentId: 1 }, { unique: true });
+// R6: school-scoped listing sorted newest first (pagination).
+studentSchema.index({ schoolId: 1, createdAt: -1, _id: -1 });
 
 module.exports = mongoose.model('Student', studentSchema);

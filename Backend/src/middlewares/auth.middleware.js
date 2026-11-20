@@ -2,35 +2,45 @@ const Session = require('../models/Session');
 const User = require('../models/User');
 const School = require('../models/School');
 const z = require('zod');
+const {
+  SESSION_COOKIE_NAME,
+  isValidSessionTokenFormat,
+  findSessionByToken,
+  clearSessionCookie
+} = require('../services/session.service');
 
 const objectIdSchema = z.string().regex(/^[0-9a-fA-F]{24}$/, 'Invalid ObjectId format');
 
 const requireAuth = async (req, res, next) => {
   try {
-    const sessionId = req.cookies.sessionId;
-    
-    if (!sessionId) {
+    // R1: the cookie carries a raw random token (D1). It is never logged or stored.
+    const token = req.cookies[SESSION_COOKIE_NAME];
+
+    if (!token) {
       return res.status(401).json({ error: 'Unauthorized: No session' });
     }
 
-    const parsedSessionId = objectIdSchema.safeParse(sessionId);
-    if (!parsedSessionId.success) {
-      res.clearCookie('sessionId');
+    // Reject malformed values (incl. legacy ObjectId cookies) before any DB query (DEC-028, D10)
+    if (!isValidSessionTokenFormat(token)) {
+      clearSessionCookie(res);
       return res.status(400).json({ error: 'Bad Request: Invalid session ID format' });
     }
 
-    const session = await Session.findById(parsedSessionId.data);
+    // Hash lookup with S10 safeguards (D2, U2)
+    const session = await findSessionByToken(token);
     if (!session) {
-      res.clearCookie('sessionId');
+      clearSessionCookie(res);
       return res.status(401).json({ error: 'Unauthorized: Invalid session' });
     }
 
+    // From here on the session is addressed only by its internal _id (F9)
+    const sessionId = session._id;
     const now = new Date();
-    
+
     // Check absolute expiry
     if (now > session.expiresAt) {
       await Session.findByIdAndDelete(sessionId);
-      res.clearCookie('sessionId');
+      clearSessionCookie(res);
       return res.status(401).json({ error: 'Unauthorized: Session expired' });
     }
 
@@ -38,7 +48,7 @@ const requireAuth = async (req, res, next) => {
     const twoHoursMs = 2 * 60 * 60 * 1000;
     if (now - session.lastActivityAt > twoHoursMs) {
       await Session.findByIdAndDelete(sessionId);
-      res.clearCookie('sessionId');
+      clearSessionCookie(res);
       return res.status(401).json({ error: 'Unauthorized: Session idle timeout' });
     }
 
@@ -46,19 +56,22 @@ const requireAuth = async (req, res, next) => {
     const user = await User.findById(session.userId);
     if (!user || user.status !== 'active') {
       await Session.findByIdAndDelete(sessionId);
-      res.clearCookie('sessionId');
+      clearSessionCookie(res);
       return res.status(401).json({ error: 'Unauthorized: User inactive or not found' });
     }
 
     // For school users, check if school is active
     if (user.role === 'school_admin' || user.role === 'school_staff') {
       if (!user.schoolId) {
+        // D7: clean up like every other rejection path
+        await Session.findByIdAndDelete(sessionId);
+        clearSessionCookie(res);
         return res.status(401).json({ error: 'Unauthorized: School association missing' });
       }
       const school = await School.findById(user.schoolId);
       if (!school || school.status !== 'active') {
         await Session.findByIdAndDelete(sessionId);
-        res.clearCookie('sessionId');
+        clearSessionCookie(res);
         return res.status(401).json({ error: 'Unauthorized: School inactive' });
       }
       req.school = school;

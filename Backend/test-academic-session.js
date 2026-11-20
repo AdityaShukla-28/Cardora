@@ -1,5 +1,4 @@
 require('dotenv').config();
-const mongoose = require('mongoose');
 const argon2 = require('argon2');
 const Business = require('./src/models/Business');
 const School = require('./src/models/School');
@@ -7,69 +6,57 @@ const User = require('./src/models/User');
 const AcademicSession = require('./src/models/AcademicSession');
 const Session = require('./src/models/Session');
 const app = require('./src/app');
+const { runSuite } = require('./test-utils/testDb');
 
-let server;
+runSuite('test-academic-session', async ({ registry, tag, email, startServer }) => {
+  const { baseUrl } = await startServer(app);
 
-async function runTests() {
-  const uri = process.env.MONGO_URI ? process.env.MONGO_URI.replace(/\/?$/, '/cardora_test') : 'mongodb://127.0.0.1:27017/cardora_test';
-  await mongoose.connect(uri);
-  
-  const cleanTestData = async () => {
-    await User.deleteMany({ email: { $regex: '@acad.com' } });
-    await Session.deleteMany({});
-    await School.deleteMany({ name: { $regex: 'Acad School' } });
-    await Business.deleteMany({ name: { $regex: 'Acad Business' } });
-    await AcademicSession.deleteMany({});
-  };
+  // Every document is tracked; academic sessions created through the API are owned
+  // by the tracked test schools and are resolved to exact ids at cleanup time.
+  const business1 = registry.track(Business, await Business.create({ name: tag('Acad Business 1') }));
+  const business2 = registry.track(Business, await Business.create({ name: tag('Acad Business 2') }));
 
-  await cleanTestData();
-  
-  server = app.listen(3005, () => console.log('Test server running on 3005'));
+  const school1 = registry.track(School, await School.create({ name: tag('Acad School 1'), businessId: business1._id, status: 'active' }));
+  const school2 = registry.track(School, await School.create({ name: tag('Acad School 2'), businessId: business1._id, status: 'active' }));
+  const school3 = registry.track(School, await School.create({ name: tag('Acad School 3'), businessId: business2._id, status: 'active' }));
 
-  const business1 = await Business.create({ name: 'Acad Business 1' });
-  const business2 = await Business.create({ name: 'Acad Business 2' });
-  
-  const school1 = await School.create({ name: 'Acad School 1', businessId: business1._id, status: 'active' });
-  const school2 = await School.create({ name: 'Acad School 2', businessId: business1._id, status: 'active' });
-  const school3 = await School.create({ name: 'Acad School 3', businessId: business2._id, status: 'active' });
-  
   const password = 'Password123!';
   const passwordHash = await argon2.hash(password);
-  
-  const ba1 = await User.create({ businessId: business1._id, role: 'business_admin', name: 'BA 1', email: 'ba1@acad.com', passwordHash });
-  const ba2 = await User.create({ businessId: business2._id, role: 'business_admin', name: 'BA 2', email: 'ba2@acad.com', passwordHash });
-  const sa1 = await User.create({ businessId: business1._id, schoolId: school1._id, role: 'school_admin', name: 'SA 1', email: 'sa1@acad.com', passwordHash });
-  const sa2 = await User.create({ businessId: business1._id, schoolId: school2._id, role: 'school_admin', name: 'SA 2', email: 'sa2@acad.com', passwordHash });
-  const ss1 = await User.create({ businessId: business1._id, schoolId: school1._id, role: 'school_staff', name: 'SS 1', email: 'ss1@acad.com', passwordHash });
+
+  const ba1 = registry.track(User, await User.create({ businessId: business1._id, role: 'business_admin', name: 'BA 1', email: email('ba1', 'acad.com'), passwordHash }));
+  const ba2 = registry.track(User, await User.create({ businessId: business2._id, role: 'business_admin', name: 'BA 2', email: email('ba2', 'acad.com'), passwordHash }));
+  const sa1 = registry.track(User, await User.create({ businessId: business1._id, schoolId: school1._id, role: 'school_admin', name: 'SA 1', email: email('sa1', 'acad.com'), passwordHash }));
+  const sa2 = registry.track(User, await User.create({ businessId: business1._id, schoolId: school2._id, role: 'school_admin', name: 'SA 2', email: email('sa2', 'acad.com'), passwordHash }));
+  const ss1 = registry.track(User, await User.create({ businessId: business1._id, schoolId: school1._id, role: 'school_staff', name: 'SS 1', email: email('ss1', 'acad.com'), passwordHash }));
 
   const request = async (method, path, body = null, cookie = '') => {
     const options = { method, headers: { 'Content-Type': 'application/json' } };
     if (body) options.body = JSON.stringify(body);
     if (cookie) options.headers['Cookie'] = cookie;
-    const res = await fetch(`http://localhost:3005${path}`, options);
+    const res = await fetch(`${baseUrl}${path}`, options);
     const data = await res.json().catch(() => ({}));
     return { status: res.status, data, headers: res.headers };
   };
 
   const getCookie = (headers) => (headers.get('set-cookie') || '').split(';')[0];
 
-  const ba1Cookie = getCookie((await request('POST', '/api/auth/login', { email: ba1.email, password })).headers);
-  const ba2Cookie = getCookie((await request('POST', '/api/auth/login', { email: ba2.email, password })).headers);
-  const sa1Cookie = getCookie((await request('POST', '/api/auth/login', { email: sa1.email, password })).headers);
-  const sa2Cookie = getCookie((await request('POST', '/api/auth/login', { email: sa2.email, password })).headers);
-  const ss1Cookie = getCookie((await request('POST', '/api/auth/login', { email: ss1.email, password })).headers);
+  const ba1Cookie = getCookie((await request('POST', '/api/auth/login', { businessId: String(ba1.businessId), email: ba1.email, password })).headers);
+  const ba2Cookie = getCookie((await request('POST', '/api/auth/login', { businessId: String(ba2.businessId), email: ba2.email, password })).headers);
+  const sa1Cookie = getCookie((await request('POST', '/api/auth/login', { businessId: String(sa1.businessId), email: sa1.email, password })).headers);
+  const sa2Cookie = getCookie((await request('POST', '/api/auth/login', { businessId: String(sa2.businessId), email: sa2.email, password })).headers);
+  const ss1Cookie = getCookie((await request('POST', '/api/auth/login', { businessId: String(ss1.businessId), email: ss1.email, password })).headers);
 
   console.log('--- RUNNING ACADEMIC SESSION TESTS ---');
 
   // 1. Business Admin creates session
   let res = await request('POST', '/api/academic-sessions', { schoolId: school1._id, session: '2026-27' }, ba1Cookie);
   console.assert(res.status === 201 && res.data.session.session === '2026-27', 'BA can create session');
-  const sessionBa = res.data.session;
+  const sessionBa = registry.track(AcademicSession, res.data.session);
 
   // 2. School Admin creates session for own school (and correctly defaults to 'active' implicitly without it being forced, actually no wait... we should test this)
   res = await request('POST', '/api/academic-sessions', { session: '2027-28', status: 'archived' }, sa1Cookie);
   console.assert(res.status === 201 && res.data.session.session === '2027-28', 'SA can create session');
-  const sessionSa = res.data.session;
+  const sessionSa = registry.track(AcademicSession, res.data.session);
 
   // 3. Staff cannot manage sessions
   res = await request('POST', '/api/academic-sessions', { session: '2028-29' }, ss1Cookie);
@@ -103,7 +90,7 @@ async function runTests() {
   // 7. Same session value in different schools is allowed
   res = await request('POST', '/api/academic-sessions', { session: '2027-28', status: 'active' }, sa2Cookie);
   console.assert(res.status === 201, 'Same session value allowed in different school');
-  const school2Session = res.data.session;
+  const school2Session = registry.track(AcademicSession, res.data.session);
 
   // 8. Only one active session can exist per school
   res = await request('POST', '/api/academic-sessions', { session: '2028-29', status: 'active' }, sa1Cookie);
@@ -134,15 +121,5 @@ async function runTests() {
   res = await request('GET', '/api/academic-sessions/invalid-id-here', null, sa1Cookie);
   console.assert(res.status === 400, 'Invalid ObjectId returns 400');
 
-  console.log('--- ALL ACADEMIC SESSION TESTS PASSED ---');
-
-  await cleanTestData();
-  await mongoose.disconnect();
-  server.close();
-  process.exit(0);
-}
-
-runTests().catch(err => {
-  console.error(err);
-  process.exit(1);
+  console.log('--- ALL ACADEMIC SESSION TESTS COMPLETED ---');
 });

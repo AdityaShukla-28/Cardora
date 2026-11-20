@@ -5,7 +5,7 @@ const objectIdSchema = z.string().regex(/^[0-9a-fA-F]{24}$/, 'Invalid ObjectId f
 
 const requiredFieldSchema = z.object({
   source: z.enum(['core', 'academic', 'custom']),
-  fieldKey: z.string().trim().optional(),
+  fieldKey: z.string().trim().max(100).optional(),
   customFieldDefinitionId: z.string().regex(/^[0-9a-fA-F]{24}$/, 'Invalid customFieldDefinitionId').optional(),
   required: z.boolean()
 });
@@ -13,13 +13,13 @@ const requiredFieldSchema = z.object({
 const createRequirementSchema = z.object({
   schoolId: z.string().regex(/^[0-9a-fA-F]{24}$/, 'Invalid schoolId format'),
   name: z.string().trim().min(1, 'Name is required').max(255),
-  requiredFields: z.array(requiredFieldSchema)
+  requiredFields: z.array(requiredFieldSchema).max(200, 'Too many required fields')
 });
 
 const updateRequirementSchema = z.object({
   name: z.string().trim().min(1).max(255).optional(),
   status: z.any().optional(),
-  requiredFields: z.array(requiredFieldSchema).optional()
+  requiredFields: z.array(requiredFieldSchema).max(200, 'Too many required fields').optional()
 }).refine(data => data.status === undefined, {
   message: 'Status cannot be updated through generic PATCH',
   path: ['status']

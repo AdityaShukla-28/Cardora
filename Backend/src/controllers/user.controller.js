@@ -1,18 +1,21 @@
 const z = require('zod');
 const userService = require('../services/user.service');
+const { sendAppError } = require('../utils/appError');
 
 const objectIdSchema = z.string().regex(/^[0-9a-fA-F]{24}$/, 'Invalid ObjectId format');
 
 const createUserSchema = z.object({
   schoolId: z.string().regex(/^[0-9a-fA-F]{24}$/, 'Invalid schoolId').optional(),
   name: z.string().trim().min(1, 'Name is required').max(255),
-  email: z.string().trim().email('Invalid email format').toLowerCase(),
-  password: z.string().min(8, 'Password must be at least 8 characters long')
+  email: z.string().trim().max(254, 'Email must be at most 254 characters').email('Invalid email format').toLowerCase(),
+  // Batch 0 (L3): upper bound only, so oversized input is never hashed. The
+  // password policy itself is an open owner decision (OD-11).
+  password: z.string().min(8, 'Password must be at least 8 characters long').max(256, 'Password must be at most 256 characters')
 });
 
 const updateUserSchema = z.object({
   name: z.string().trim().min(1).max(255).optional(),
-  email: z.string().trim().email().toLowerCase().optional()
+  email: z.string().trim().max(254).email().toLowerCase().optional()
 });
 
 const createSchoolAdmin = async (req, res) => {
@@ -52,6 +55,39 @@ const createSchoolAdmin = async (req, res) => {
       return res.status(409).json({ error: 'User with this email already exists in this business' });
     }
     console.error('Create school admin error:', error);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+};
+
+// R3: Business Admins create additional Business Admins for their OWN business only.
+// businessId always comes from the authenticated session; any client-supplied
+// businessId/schoolId/role is stripped by the schema and never used.
+const createBusinessAdminSchema = createUserSchema.omit({ schoolId: true });
+
+const createBusinessAdmin = async (req, res) => {
+  try {
+    const parsed = createBusinessAdminSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0].message });
+    }
+
+    const user = await userService.createUser({
+      businessId: req.user.businessId,
+      schoolId: null,
+      role: 'business_admin',
+      name: parsed.data.name,
+      email: parsed.data.email,
+      password: parsed.data.password
+    });
+    const userResponse = user.toObject();
+    delete userResponse.passwordHash;
+
+    return res.status(201).json({ user: userResponse });
+  } catch (error) {
+    if (error.code === 11000) {
+      return res.status(409).json({ error: 'User with this email already exists in this business' });
+    }
+    console.error('Create business admin error:', error);
     return res.status(500).json({ error: 'Internal server error' });
   }
 };
@@ -231,6 +267,7 @@ const deactivate = async (req, res) => {
 
     return res.status(200).json({ user: userResponse });
   } catch (error) {
+    if (sendAppError(res, error)) return undefined;
     console.error('Deactivate user error:', error);
     return res.status(500).json({ error: 'Internal server error' });
   }
@@ -238,6 +275,7 @@ const deactivate = async (req, res) => {
 
 module.exports = {
   createSchoolAdmin,
+  createBusinessAdmin,
   createStaff,
   list,
   getById,

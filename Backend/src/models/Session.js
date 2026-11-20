@@ -7,6 +7,15 @@ const sessionSchema = new mongoose.Schema({
     required: true,
     index: true
   },
+  // R1 (M1, amends P3 §4): SHA-256 hex digest of the session token carried in the
+  // `sessionId` cookie. The raw token is never stored. Unique, non-partial index
+  // `tokenHash_1`; created only through the explicit index procedures (DEC-080, §3.3).
+  tokenHash: {
+    type: String,
+    required: true,
+    unique: true,
+    match: /^[0-9a-f]{64}$/
+  },
   createdAt: {
     type: Date,
     default: Date.now,

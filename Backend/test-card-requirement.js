@@ -8,53 +8,44 @@ const Session = require('./src/models/Session');
 const CustomFieldDefinition = require('./src/models/CustomFieldDefinition');
 const CardRequirement = require('./src/models/CardRequirement');
 const app = require('./src/app');
+const { runSuite } = require('./test-utils/testDb');
 
-let server;
-
-async function runTests() {
-  const uri = process.env.MONGO_URI ? process.env.MONGO_URI.replace(/\/?$/, '/cardora_test') : 'mongodb://127.0.0.1:27017/cardora_test';
-  await mongoose.connect(uri);
+runSuite('test-card-requirement', async ({ registry, tag, email, startServer }) => {
+  // Automatic index creation is disabled; init() only ensures the collection exists
+  // (needed before the transaction tests). The unique partial index this suite relies
+  // on is verified by connectTestDb() and created via test-utils/setupTestIndexes.js.
   await CardRequirement.init();
-  
-  const cleanTestData = async () => {
-    await User.deleteMany({ email: { $regex: '@acad.com' } });
-    await Session.deleteMany({});
-    await School.deleteMany({ name: { $regex: 'Acad School' } });
-    await Business.deleteMany({ name: { $regex: 'Acad Business' } });
-    await CustomFieldDefinition.deleteMany({});
-    await CardRequirement.deleteMany({});
-  };
 
-  await cleanTestData();
-  
-  server = app.listen(3007, () => console.log('Test server running on 3007'));
+  const { baseUrl } = await startServer(app);
 
-  const business1 = await Business.create({ name: 'Acad Business 1' });
-  const business2 = await Business.create({ name: 'Acad Business 2' });
-  
-  const school1 = await School.create({ name: 'Acad School 1', businessId: business1._id, status: 'active' });
-  const school2 = await School.create({ name: 'Acad School 2', businessId: business1._id, status: 'active' });
-  const school3 = await School.create({ name: 'Acad School 3', businessId: business2._id, status: 'active' });
-  
+  // Every document is tracked; requirements created through the API are owned by the
+  // tracked test schools and are resolved to exact ids at cleanup time.
+  const business1 = registry.track(Business, await Business.create({ name: tag('CardReq Business 1') }));
+  const business2 = registry.track(Business, await Business.create({ name: tag('CardReq Business 2') }));
+
+  const school1 = registry.track(School, await School.create({ name: tag('CardReq School 1'), businessId: business1._id, status: 'active' }));
+  const school2 = registry.track(School, await School.create({ name: tag('CardReq School 2'), businessId: business1._id, status: 'active' }));
+  const school3 = registry.track(School, await School.create({ name: tag('CardReq School 3'), businessId: business2._id, status: 'active' }));
+
   const password = 'Password123!';
   const passwordHash = await argon2.hash(password);
-  
-  const ba1 = await User.create({ businessId: business1._id, role: 'business_admin', name: 'BA 1', email: 'ba1@acad.com', passwordHash });
-  const ba2 = await User.create({ businessId: business2._id, role: 'business_admin', name: 'BA 2', email: 'ba2@acad.com', passwordHash });
-  const sa1 = await User.create({ businessId: business1._id, schoolId: school1._id, role: 'school_admin', name: 'SA 1', email: 'sa1@acad.com', passwordHash });
-  const ss1 = await User.create({ businessId: business1._id, schoolId: school1._id, role: 'school_staff', name: 'SS 1', email: 'ss1@acad.com', passwordHash });
+
+  const ba1 = registry.track(User, await User.create({ businessId: business1._id, role: 'business_admin', name: 'BA 1', email: email('ba1', 'cardreq.com'), passwordHash }));
+  const ba2 = registry.track(User, await User.create({ businessId: business2._id, role: 'business_admin', name: 'BA 2', email: email('ba2', 'cardreq.com'), passwordHash }));
+  const sa1 = registry.track(User, await User.create({ businessId: business1._id, schoolId: school1._id, role: 'school_admin', name: 'SA 1', email: email('sa1', 'cardreq.com'), passwordHash }));
+  const ss1 = registry.track(User, await User.create({ businessId: business1._id, schoolId: school1._id, role: 'school_staff', name: 'SS 1', email: email('ss1', 'cardreq.com'), passwordHash }));
 
   // Custom Fields
-  const custom1 = await CustomFieldDefinition.create({ schoolId: school1._id, name: 'Blood Group', type: 'select', status: 'active' });
-  const custom2 = await CustomFieldDefinition.create({ schoolId: school2._id, name: 'Bus Route', type: 'text', status: 'active' });
-  const custom3Archived = await CustomFieldDefinition.create({ schoolId: school1._id, name: 'Old Field', type: 'text', status: 'archived' });
+  const custom1 = registry.track(CustomFieldDefinition, await CustomFieldDefinition.create({ schoolId: school1._id, name: 'Blood Group', type: 'select', status: 'active' }));
+  const custom2 = registry.track(CustomFieldDefinition, await CustomFieldDefinition.create({ schoolId: school2._id, name: 'Bus Route', type: 'text', status: 'active' }));
+  const custom3Archived = registry.track(CustomFieldDefinition, await CustomFieldDefinition.create({ schoolId: school1._id, name: 'Old Field', type: 'text', status: 'archived' }));
 
   const request = async (method, path, body = null, cookie = '') => {
     console.log(`[REQ START] ${method} ${path}`);
     const options = { method, headers: { 'Content-Type': 'application/json' } };
     if (body) options.body = JSON.stringify(body);
     if (cookie) options.headers['Cookie'] = cookie;
-    const res = await fetch(`http://localhost:3007${path}`, options);
+    const res = await fetch(`${baseUrl}${path}`, options);
     const data = await res.json().catch(() => ({}));
     console.log(`[REQ DONE] ${method} ${path} -> ${res.status}`);
     return { status: res.status, data, headers: res.headers };
@@ -62,10 +53,10 @@ async function runTests() {
 
   const getCookie = (headers) => (headers.get('set-cookie') || '').split(';')[0];
 
-  const ba1Cookie = getCookie((await request('POST', '/api/auth/login', { email: ba1.email, password })).headers);
-  const ba2Cookie = getCookie((await request('POST', '/api/auth/login', { email: ba2.email, password })).headers);
-  const sa1Cookie = getCookie((await request('POST', '/api/auth/login', { email: sa1.email, password })).headers);
-  const ss1Cookie = getCookie((await request('POST', '/api/auth/login', { email: ss1.email, password })).headers);
+  const ba1Cookie = getCookie((await request('POST', '/api/auth/login', { businessId: String(ba1.businessId), email: ba1.email, password })).headers);
+  const ba2Cookie = getCookie((await request('POST', '/api/auth/login', { businessId: String(ba2.businessId), email: ba2.email, password })).headers);
+  const sa1Cookie = getCookie((await request('POST', '/api/auth/login', { businessId: String(sa1.businessId), email: sa1.email, password })).headers);
+  const ss1Cookie = getCookie((await request('POST', '/api/auth/login', { businessId: String(ss1.businessId), email: ss1.email, password })).headers);
 
   console.log('--- RUNNING CARD REQUIREMENT TESTS ---');
 
@@ -85,6 +76,7 @@ async function runTests() {
   let res = await request('POST', '/api/card-requirements', validReqBody, ba1Cookie);
   console.assert(res.status === 201 && res.data.requirement.name === 'Standard ID Card', 'BA can create requirement');
   const reqId = res.data.requirement._id;
+  registry.track(CardRequirement, reqId);
 
   // 2. Business Admin lists requirements
   res = await request('GET', `/api/card-requirements?schoolId=${school1._id}`, null, ba1Cookie);
@@ -261,6 +253,7 @@ async function runTests() {
   res = await request('POST', '/api/card-requirements', { ...validReqBody, name: 'Requirement B' }, ba1Cookie);
   console.assert(res.status === 201 && res.data.requirement.status === 'archived', 'Requirement B is created as archived');
   const reqIdB = res.data.requirement._id;
+  registry.track(CardRequirement, reqIdB);
 
   // Confirm A is active, B is archived
   let reqA = await request('GET', `/api/card-requirements/${reqId}`, null, ba1Cookie);
@@ -288,6 +281,7 @@ async function runTests() {
   // Create Requirement C
   res = await request('POST', '/api/card-requirements', { ...validReqBody, name: 'Requirement C' }, ba1Cookie);
   const reqIdC = res.data.requirement._id;
+  registry.track(CardRequirement, reqIdC);
 
   // Activate C
   await request('PATCH', `/api/card-requirements/${reqIdC}/activate`, null, ba1Cookie);
@@ -314,7 +308,7 @@ async function runTests() {
 
   // 20. Ineligible custom field definition at activation:
   // Create a requirement referencing an active custom field, then archive the custom field, then attempt to activate
-  const customTemp = await CustomFieldDefinition.create({ schoolId: school1._id, name: 'Temp Field', type: 'text', status: 'active' });
+  const customTemp = registry.track(CustomFieldDefinition, await CustomFieldDefinition.create({ schoolId: school1._id, name: 'Temp Field', type: 'text', status: 'active' }));
   const reqWithTempRes = await request('POST', '/api/card-requirements', {
     schoolId: school1._id.toString(),
     name: 'Requirement with Temp Custom Field',
@@ -324,6 +318,7 @@ async function runTests() {
   }, ba1Cookie);
   console.assert(reqWithTempRes.status === 201, 'Requirement created with active custom field');
   const reqTempId = reqWithTempRes.data.requirement._id;
+  registry.track(CardRequirement, reqTempId);
 
   // Now archive the custom field definition
   await CustomFieldDefinition.findByIdAndUpdate(customTemp._id, { status: 'archived' });
@@ -368,6 +363,7 @@ async function runTests() {
   const concReq2Res = await request('POST', '/api/card-requirements', { ...validReqBody, name: 'Concurrent 2' }, ba1Cookie);
   const c1Id = concReq1Res.data.requirement._id;
   const c2Id = concReq2Res.data.requirement._id;
+  registry.track(CardRequirement, [c1Id, c2Id]);
 
   // Run activations concurrently
   await Promise.all([
@@ -379,16 +375,5 @@ async function runTests() {
   const activeReqsInDb = await CardRequirement.find({ schoolId: school1._id, status: 'active' });
   console.assert(activeReqsInDb.length === 1, 'Concurrent activation resolves with exactly ONE active requirement');
 
-  console.log('--- ALL CARD REQUIREMENT TESTS PASSED ---');
-
-  await cleanTestData();
-  await mongoose.disconnect();
-  server.close(() => {
-    process.exit(0);
-  });
-}
-
-runTests().catch(err => {
-  console.error(err);
-  process.exit(1);
+  console.log('--- ALL CARD REQUIREMENT TESTS COMPLETED ---');
 });
